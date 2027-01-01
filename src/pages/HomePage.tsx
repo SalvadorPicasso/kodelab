@@ -11,6 +11,7 @@ interface HomePageProps {
   maxXp: number
   onSelectTrack: (trackId: TrackId) => void
   onStartQuest: (trackId: TrackId, challengeId?: string) => void
+  onOpenQuiz: () => void
   onResetProgress: () => void
 }
 
@@ -22,6 +23,7 @@ export function HomePage({
   maxXp,
   onSelectTrack,
   onStartQuest,
+  onOpenQuiz,
   onResetProgress,
 }: HomePageProps) {
   const activeTrackChallenges = CHALLENGES.filter((c) => c.trackId === activeTrack)
@@ -52,6 +54,13 @@ export function HomePage({
               <a href="#kurikulum" className="btn btn-secondary">
                 Lihat 6 Jalur Bahasa
               </a>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => onOpenQuiz()}
+              >
+                Latihan Kuis (150 Soal)
+              </button>
             </div>
 
             <div className="hero-session-bar" aria-label="Status latihan sesi lokal">

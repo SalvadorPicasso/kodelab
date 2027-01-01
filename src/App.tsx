@@ -1,15 +1,18 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { CHALLENGES, TRACKS, type TrackId } from './data/curriculum'
+import { QUIZ_QUESTIONS, QUIZ_TRACKS, type QuizTrackId } from './data/quizzes'
 import { Navbar } from './components/Navbar'
 import { SearchModal } from './components/SearchModal'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { HomePage } from './pages/HomePage'
 import { QuestPage } from './pages/QuestPage'
+import { QuizPage } from './pages/QuizPage'
 import { LoginPage, type LocalUser } from './pages/LoginPage'
 import { ErrorPage } from './pages/ErrorPage'
 import { MaintenancePage } from './pages/MaintenancePage'
 
 const STORAGE_PROGRESS_KEY = 'kodelab_completed_v1'
+const STORAGE_QUIZ_PROGRESS_KEY = 'kodelab_quiz_completed_v1'
 const STORAGE_THEME_KEY = 'kodelab_theme_v1'
 const STORAGE_USER_KEY = 'kodelab_user_v1'
 const BASE_PREFIX = (import.meta.env.BASE_URL || '/').replace(/\/+$/, '')
@@ -31,6 +34,7 @@ function withBase(target: string): string {
 type RouteState =
   | { kind: 'home' }
   | { kind: 'quest'; trackId: TrackId; challengeId: string }
+  | { kind: 'quiz'; trackId: QuizTrackId; level?: number }
   | { kind: 'login' }
   | { kind: 'maintenance' }
   | { kind: 'error'; code: '404' | '500'; path: string }
@@ -41,6 +45,19 @@ function parseRoute(pathname: string): RouteState {
   if (clean === '/login') return { kind: 'login' }
   if (clean === '/maintenance') return { kind: 'maintenance' }
   if (clean === '/error') return { kind: 'error', code: '500', path: clean }
+
+  const quizMatch = /^\/quiz(?:\/([^/]+))?(?:\/(\d+))?$/.exec(clean)
+  if (quizMatch) {
+    const rawTrack = (quizMatch[1] || 'python') as QuizTrackId
+    const trackExists = QUIZ_TRACKS.some((t) => t.id === rawTrack)
+    if (trackExists) {
+      const parsedLevel = quizMatch[2] ? Number.parseInt(quizMatch[2], 10) : undefined
+      if (parsedLevel === undefined || (parsedLevel >= 1 && parsedLevel <= 30)) {
+        return { kind: 'quiz', trackId: rawTrack, level: parsedLevel }
+      }
+    }
+    return { kind: 'error', code: '404', path: clean }
+  }
 
   const questMatch = /^\/quest\/([^/]+)(?:\/([^/]+))?$/.exec(clean)
   if (questMatch) {
@@ -77,6 +94,17 @@ export function App() {
   const [completedIds, setCompletedIds] = useState<string[]>(() => {
     try {
       const raw = window.localStorage.getItem(STORAGE_PROGRESS_KEY)
+      if (!raw) return []
+      const parsed = JSON.parse(raw)
+      return Array.isArray(parsed) ? parsed.filter((x) => typeof x === 'string') : []
+    } catch {
+      return []
+    }
+  })
+
+  const [completedQuizIds, setCompletedQuizIds] = useState<string[]>(() => {
+    try {
+      const raw = window.localStorage.getItem(STORAGE_QUIZ_PROGRESS_KEY)
       if (!raw) return []
       const parsed = JSON.parse(raw)
       return Array.isArray(parsed) ? parsed.filter((x) => typeof x === 'string') : []
@@ -130,6 +158,14 @@ export function App() {
 
   useEffect(() => {
     try {
+      window.localStorage.setItem(STORAGE_QUIZ_PROGRESS_KEY, JSON.stringify(completedQuizIds))
+    } catch {
+      // Ignore storage errors.
+    }
+  }, [completedQuizIds])
+
+  useEffect(() => {
+    try {
       if (user) {
         window.localStorage.setItem(STORAGE_USER_KEY, JSON.stringify(user))
       } else {
@@ -175,6 +211,9 @@ export function App() {
       document.title = ch
         ? `${ch.title} | Quest Kodelab`
         : 'Halaman Quest | Kodelab'
+    } else if (route.kind === 'quiz') {
+      const qt = QUIZ_TRACKS.find((t) => t.id === route.trackId)
+      document.title = qt ? `${qt.name} | Kodelab` : 'Kuis Interaktif | Kodelab'
     } else if (route.kind === 'login') {
       document.title = 'Masuk | Kodelab'
     } else if (route.kind === 'maintenance') {
@@ -192,6 +231,14 @@ export function App() {
     [completedIds],
   )
   const maxXp = useMemo(() => CHALLENGES.reduce((sum, item) => sum + item.xp, 0), [])
+  const quizXp = useMemo(
+    () =>
+      QUIZ_QUESTIONS.filter((q) => completedQuizIds.includes(q.id)).reduce(
+        (sum, item) => sum + item.xp,
+        0,
+      ),
+    [completedQuizIds],
+  )
 
   const handleStartQuest = useCallback(
     (trackId: TrackId, challengeId?: string) => {
@@ -208,6 +255,17 @@ export function App() {
 
   const handleMarkCompleted = useCallback((challengeId: string) => {
     setCompletedIds((prev) => (prev.includes(challengeId) ? prev : [...prev, challengeId]))
+  }, [])
+
+  const handleMarkQuizCompleted = useCallback((quizId: string) => {
+    setCompletedQuizIds((prev) => (prev.includes(quizId) ? prev : [...prev, quizId]))
+  }, [])
+
+  const handleResetTrackQuizzes = useCallback((targetTrackId: QuizTrackId) => {
+    const trackQuizIds = new Set(
+      QUIZ_QUESTIONS.filter((q) => q.trackId === targetTrackId).map((q) => q.id),
+    )
+    setCompletedQuizIds((prev) => prev.filter((id) => !trackQuizIds.has(id)))
   }, [])
 
   const handleFooterLink = (e: React.MouseEvent<HTMLAnchorElement>, path: string) => {
@@ -243,6 +301,7 @@ export function App() {
               maxXp={maxXp}
               onSelectTrack={setActiveTrack}
               onStartQuest={handleStartQuest}
+              onOpenQuiz={() => navigate('/quiz/python')}
               onResetProgress={() => setCompletedIds([])}
             />
           )}
@@ -256,6 +315,18 @@ export function App() {
               totalXp={totalXp}
               onNavigate={navigate}
               onMarkCompleted={handleMarkCompleted}
+            />
+          )}
+
+          {route.kind === 'quiz' && (
+            <QuizPage
+              trackId={route.trackId}
+              level={route.level}
+              completedQuizIds={completedQuizIds}
+              quizXp={quizXp}
+              onNavigate={navigate}
+              onMarkQuizCompleted={handleMarkQuizCompleted}
+              onResetTrackQuizzes={handleResetTrackQuizzes}
             />
           )}
 
@@ -290,7 +361,7 @@ export function App() {
               {'/>'}
             </span>
             <strong>Kodelab</strong>
-            <span className="footer-note">6 bahasa, 30 misi, progres tersimpan lokal.</span>
+            <span className="footer-note">6 bahasa, 30 misi, 150 soal kuis, progres tersimpan lokal.</span>
           </div>
 
           <nav className="footer-links" aria-label="Tautan halaman">
@@ -299,6 +370,9 @@ export function App() {
             </a>
             <a href="/quest/python/py-1" className="footer-link" onClick={(e) => handleFooterLink(e, '/quest/python/py-1')}>
               Halaman Quest
+            </a>
+            <a href="/quiz/python" className="footer-link" onClick={(e) => handleFooterLink(e, '/quiz/python')}>
+              Kuis
             </a>
             <a href="/login" className="footer-link" onClick={(e) => handleFooterLink(e, '/login')}>
               Masuk
