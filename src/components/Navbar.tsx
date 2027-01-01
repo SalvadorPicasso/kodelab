@@ -91,6 +91,14 @@ export function Navbar({
               Halaman Quest
             </a>
             <a
+              href="/quiz/python"
+              className="nav-link"
+              aria-current={currentPath.startsWith('/quiz') ? 'page' : undefined}
+              onClick={(e) => handleLink(e, '/quiz/python')}
+            >
+              Kuis
+            </a>
+            <a
               href="/#peta"
               className="nav-link"
               onClick={(e) => handleLink(e, '/#peta')}
@@ -203,6 +211,13 @@ export function Navbar({
                 onClick={(e) => handleLink(e, '/quest/python/py-1')}
               >
                 Halaman Quest
+              </a>
+              <a
+                href="/quiz/python"
+                className="mobile-drawer-link"
+                onClick={(e) => handleLink(e, '/quiz/python')}
+              >
+                Kuis (150 Soal)
               </a>
               <a
                 href="/login"
